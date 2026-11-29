@@ -11,6 +11,8 @@ mkdir -p ~/.local/bin
 install -m 755 git-unreleased ~/.local/bin/git-unreleased
 ```
 
+For a versioned installation, download the executable from the GitHub release and verify its checksum before installing; source checkouts report `0.0.0-dev`.
+
 Ensure `~/.local/bin` is in your PATH. Run `git unreleased` anywhere. The default owner is the authenticated GitHub user; `--owner` filters repositories owned by that account. It does not enumerate organization memberships.
 
 ## Examples
