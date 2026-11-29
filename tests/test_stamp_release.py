@@ -24,7 +24,7 @@ def test_stamp_invalid_tag(tmp_path, tag):
     executable = tmp_path / "git-unreleased"
     shutil.copy2(ROOT / "git-unreleased", executable)
     before = executable.read_bytes()
-    result = subprocess.run([sys.executable, str(SCRIPT), tag, str(executable)], capture_output=True)
+    result = subprocess.run([sys.executable, str(SCRIPT), tag, str(executable)], check=False, capture_output=True)
     assert result.returncode != 0
     assert executable.read_bytes() == before
 
@@ -33,6 +33,6 @@ def test_stamp_invalid_tag(tmp_path, tag):
 def test_stamp_invalid_placeholder(tmp_path, source):
     executable = tmp_path / "git-unreleased"
     executable.write_text(source)
-    result = subprocess.run([sys.executable, str(SCRIPT), "v1.2.3", str(executable)], capture_output=True)
+    result = subprocess.run([sys.executable, str(SCRIPT), "v1.2.3", str(executable)], check=False, capture_output=True)
     assert result.returncode != 0
     assert executable.read_text() == source
