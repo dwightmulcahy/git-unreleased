@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Report commits ahead of the latest published GitHub release or stable semantic version tag."""
+import argparse
+import itertools
+import json
+import os
+import re
+from datetime import date
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from urllib.parse import quote
+
+COLORS = {'green': '92', 'yellow': '93', 'cyan': '96',
+          'purple': '95', 'red': '91', 'bold': '1', 'dim': '2'}
+
+
+def safe_text(value):
+    return ''.join(c if c.isprintable() else repr(c)[1:-1] for c in str(value))
+
+
+def paint(value, color, enabled):
+    value = safe_text(value) if not str(value).startswith('\n') else '\n' + safe_text(str(value)[1:])
+    return f'\033[{COLORS[color]}m{value}\033[0m' if enabled else str(value)
+
+
+def gh(*args):
+    result = subprocess.run(['gh', *args], capture_output=True,
+                            text=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def get_repositories(owner):
+    pages = gh('api', 'user/repos?affiliation=owner&per_page=100',
+               '--paginate', '--slurp')
+    return [r for page in pages for r in page
+            if r['owner']['login'].lower() == owner.lower()]
+
+
+SEMVER = re.compile(r'^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')
+
+
+def version_tuple(tag):
+    match = SEMVER.fullmatch(tag)
+    return tuple(map(int, match.groups())) if match else None
+
+
+def classify(message):
+    subject = message.splitlines()[0] if message else ''
+    if re.match(r'^\w+(?:\([^)]*\))?!:', subject) or re.search(r'^BREAKING[ -]CHANGE:', message, re.M):
+        return 'breaking'
+    if re.match(r'^(feat|feature)(?:\([^)]*\))?:', subject, re.I):
+        return 'feature'
+    if re.match(r'^(build|chore|fix)?\(deps[^)]*\):|^(deps|bump):|^bump ', subject, re.I):
+        return 'dependency'
+    if re.match(r'^(fix|perf|revert)(?:\([^)]*\))?:', subject, re.I):
+        return 'fix'
+    for prefix, category in [('docs', 'docs'), ('ci', 'ci'), ('test', 'test'), ('refactor', 'refactor'), ('chore', 'chore'), ('style', 'style'), ('build', 'build')]:
+        if re.match(r'^' + prefix + r'(?:\([^)]*\))?:', subject, re.I):
+            return category
+    return 'other'
+
+
+def suggest_version(tag, commits):
+    version = version_tuple(tag)
+    if not version or not commits:
+        return '-'
+    major, minor, patch = version
+    kinds = {c['category'] for c in commits}
+    if 'breaking' in kinds:
+        new = (major + 1, 0, 0)
+    elif 'feature' in kinds:
+        new = (major, minor + 1, 0)
+    elif kinds & {'fix', 'dependency', 'refactor', 'build', 'other'}:
+        new = (major, minor, patch + 1)
+    else:
+        return 'review'  # maintenance-only changes may not need a release
+    return ('v' if tag.startswith('v') else '') + '.'.join(map(str, new))
+
+
+def check_repository(repo):
+    name, branch = repo['full_name'], repo['default_branch']
+    r = dict(repo=repo['name'], branch=branch, tag='-', ahead=0,
+             behind=0, released='-', status='OK', url='', error=None, source='-', age='-', next_version='-', commits=[], classification={})
+    try:
+        try:
+            release = gh('api', f'repos/{name}/releases/latest')
+        except RuntimeError as exc:
+            if 'HTTP 404' not in str(exc):
+                raise
+            pages = gh('api', f'repos/{name}/tags?per_page=100', '--paginate', '--slurp')
+            tags = [t['name'] for page in pages for t in page if version_tuple(t['name']) is not None]
+            if not tags:
+                r['status'] = 'NO RELEASE'
+                return r
+            r.update(tag=max(tags, key=version_tuple), source='TAG')
+        else:
+            r.update(tag=release['tag_name'], source='RELEASE',
+                     released=(release.get('published_at') or '-')[:10])
+            if r['released'] != '-':
+                r['age'] = (date.today() - date.fromisoformat(r['released'])).days
+        base, head = quote(r['tag'], safe=''), quote(branch, safe='')
+        endpoint = f'repos/{name}/compare/{base}...{head}'
+        comparison = gh('api', endpoint + '?per_page=100')
+        r.update(ahead=comparison['ahead_by'], behind=comparison['behind_by'],
+                 status=comparison['status'].upper(),
+                 url=f'https://github.com/{name}/compare/{base}...{head}')
+        if r['ahead']:
+            raw = comparison.get('commits', [])
+            if len(raw) < r['ahead']:
+                pages = gh('api', endpoint + '?per_page=100', '--paginate', '--slurp')
+                raw = [c for page in pages for c in page.get('commits', [])]
+            raw = list({c['sha']: c for c in raw}.values())
+            if len(raw) != r['ahead']:
+                raise RuntimeError('Incomplete commit comparison; retry scan')
+            for c in raw:
+                message = c['commit']['message']
+                kind = classify(message)
+                r['commits'].append(dict(sha=c['sha'], message=message, category=kind))
+                r['classification'][kind] = r['classification'].get(kind, 0) + 1
+            r['next_version'] = suggest_version(r['tag'], r['commits'])
+    except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError, KeyError) as exc:
+        r.update(status='ERROR', error=str(exc))
+    return r
+
+
+def scan(repos, workers, interactive, color):
+    total = len(repos)
+    start = time.monotonic()
+    results = []
+    pending_count = 0
+    last = 'Starting...'
+    spinner = itertools.cycle('|/-\\')
+    print(f'Checking {total} repositories...', file=sys.stderr)
+
+    def progress():
+        elapsed = time.monotonic() - start
+        done = len(results)
+        fraction = done / total if total else 1
+        filled = int(20 * fraction)
+        bar = '█' * filled + '░' * (20 - filled)
+        eta = f'{elapsed / done * (total - done):.1f}s' if done else '--'
+        plain = (f'{next(spinner)} {bar} {fraction:5.1%} [{done}/{total}] '
+                 f'Pending: {pending_count} | ETA: {eta} | {last}')
+        width = shutil.get_terminal_size((100, 24)).columns
+        line = plain[:max(1, width - 1)]
+        sys.stderr.write('\r\033[2K' + paint(line, 'cyan', color))
+        sys.stderr.flush()
+
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(check_repository, repo) for repo in repos}
+            while futures:
+                if interactive:
+                    progress()
+                done, futures = wait(futures, timeout=0.1, return_when=FIRST_COMPLETED)
+                for future in done:
+                    r = future.result()
+                    results.append(r)
+                    pending_count += int(r['ahead'] > 0 and r['status'] != 'ERROR')
+                    last = r['repo']
+    finally:
+        if interactive:
+            sys.stderr.write('\r\033[2K')
+            sys.stderr.flush()
+    message = (f'Checked {total} repositories in {time.monotonic() - start:.1f}s. '
+               f'{pending_count} pending releases.')
+    print(paint('✓ ' + message, 'green', color), file=sys.stderr)
+    return results
+
+
+def print_table(results, color, hyperlinks=False):
+    columns = [('repo', 'REPOSITORY', 'cyan'), ('tag', 'RELEASE', 'cyan'),
+               ('branch', 'BRANCH', None), ('ahead', 'AHEAD', None),
+               ('behind', 'BEHIND', None), ('released', 'RELEASED', None),
+               ('status', 'STATUS', None), ('source', 'SOURCE', None), ('age', 'AGE(d)', None), ('next_version', 'NEXT', 'yellow')]
+    widths = {key: max([len(label)] + [len(str(r[key])) for r in results])
+              for key, label, _ in columns}
+    header = '  '.join(label.rjust(widths[key]) if key in ('ahead', 'behind')
+                       else label.ljust(widths[key]) for key, label, _ in columns)
+    print(paint(header, 'bold', color))
+    print(paint('─' * len(header), 'dim', color))
+    for r in results:
+        cells = []
+        for key, _, shade in columns:
+            value = safe_text(r[key])
+            if key == 'ahead':
+                shade = 'yellow' if r[key] else 'dim'
+            elif key == 'behind':
+                shade = 'red' if r[key] else 'dim'
+            elif key == 'status':
+                shade = {'AHEAD': 'yellow', 'IDENTICAL': 'green',
+                         'NO RELEASE': 'purple', 'ERROR': 'red',
+                         'BEHIND': 'red', 'DIVERGED': 'red'}.get(value)
+            value = value.rjust(widths[key]) if key in ('ahead', 'behind') else value.ljust(widths[key])
+            cell = paint(value, shade, color) if shade else value
+            if key == 'repo' and hyperlinks and r['url']:
+                cell = f'\033]8;;{r["url"]}\033\\{cell}\033]8;;\033\\'
+            cells.append(cell)
+        print('  '.join(cells).rstrip())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', action='version', version='%(prog)s 0.1.0')
+    parser.add_argument('--owner', default=None, help='Owner (defaults to authenticated GitHub user)')
+    parser.add_argument('--details', action='store_true', help='Show commit messages')
+    parser.add_argument('--repo', action='append', help='Filter by repository name (repeatable)')
+    parser.add_argument('--pending-only', action='store_true', help='Hide current and unversioned repositories')
+    parser.add_argument('--no-hyperlinks', action='store_true')
+    parser.add_argument('--all', action='store_true', help='Show all scanned repositories')
+    parser.add_argument('--include-archived', action='store_true')
+    parser.add_argument('--include-forks', action='store_true')
+    parser.add_argument('--json', action='store_true', help='Machine-readable results')
+    parser.add_argument('--links', action='store_true', help='Show comparison URLs')
+    parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--no-color', action='store_true')
+    parser.add_argument('--no-progress', action='store_true')
+    args = parser.parse_args()
+    if args.workers < 1:
+        parser.error('--workers must be at least 1')
+    allow_color = not (args.no_color or args.json or 'NO_COLOR' in os.environ or os.environ.get('TERM') == 'dumb')
+    color = allow_color and sys.stdout.isatty()
+    stderr_color = allow_color and sys.stderr.isatty()
+    interactive = sys.stderr.isatty() and not (args.no_progress or args.json or os.environ.get('TERM') == 'dumb')
+    try:
+        owner = args.owner or gh('api', 'user')['login']
+        repos = get_repositories(owner)
+    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(paint(f'Unable to retrieve repositories: {exc}', 'red', stderr_color), file=sys.stderr)
+        return 1
+    repos = [r for r in repos if (args.include_archived or not r['archived'])
+             and (args.include_forks or not r['fork'])]
+    if args.repo:
+        names = {n.lower().split('/')[-1] for n in args.repo}
+        repos = [r for r in repos if r['name'].lower() in names]
+        missing = names - {r['name'].lower() for r in repos}
+        if missing:
+            print('Repositories not found or excluded: ' + ', '.join(sorted(missing)), file=sys.stderr)
+            return 1
+    if args.all and args.pending_only:
+        parser.error('--all and --pending-only cannot be combined')
+    hyperlinks = sys.stdout.isatty() and color and not args.no_hyperlinks
+    results = scan(repos, args.workers, interactive, stderr_color)
+    results.sort(key=lambda r: (-r['ahead'], r['repo'].lower()))
+    pending = [r for r in results if r['ahead'] > 0 and r['status'] != 'ERROR']
+    no_release = [r for r in results if r['status'] == 'NO RELEASE']
+    errors = [r for r in results if r['status'] == 'ERROR']
+    behind = [r for r in results if r['behind'] > 0 and r['ahead'] == 0 and r['status'] != 'ERROR']
+    current = [r for r in results if r['status'] == 'IDENTICAL']
+    selected = results if args.all else pending
+    summary = dict(scanned=len(repos), pending=len(pending), current=len(current),
+                   no_release=len(no_release), behind=len(behind), errors=len(errors),
+                   unreleased_commits=sum(r['ahead'] for r in pending))
+    if args.json:
+        print(json.dumps(dict(repositories=selected, current=[] if args.pending_only else current, no_release=[] if args.pending_only else no_release,
+                              behind=behind, errors=errors, summary=summary), indent=2))
+        return int(bool(errors))
+    if selected:
+        print_table(selected, color, hyperlinks)
+    else:
+        print(paint('No repositories found with unreleased commits.', 'green', color))
+    if args.links and pending:
+        print(paint('\nCOMPARISON LINKS', 'cyan', color))
+        for r in pending:
+            print(f"  {paint(r['repo'], 'cyan', color)}: {r['url']}")
+    if pending:
+        print(paint('\nCOMMIT CLASSIFICATION (suggestions are heuristic)', 'cyan', color))
+        for r in pending:
+            print(f"  {r['repo']}: " + ', '.join(f'{k}={v}' for k,v in sorted(r['classification'].items())))
+            if args.details:
+                for c in r['commits']:
+                    subject = c['message'].splitlines()[0] if c['message'] else ''
+                    print(f"    {paint(c['sha'][:8], 'dim', color)} [{c['category']}] {safe_text(subject)}")
+    if not args.all and not args.pending_only:
+        for title, rows, shade in [('UP TO DATE', current, 'green'), ('REPOSITORIES WITHOUT RELEASES OR VERSION TAGS', no_release, 'purple'),
+                                   ('DEFAULT BRANCH BEHIND RELEASE', behind, 'red')]:
+            if rows:
+                print(paint('\n' + title, shade, color))
+                print_table(rows, color, hyperlinks)
+    if errors:
+        print(paint('\nERRORS', 'red', color))
+        for r in errors:
+            print(f"  {r['repo']}: {safe_text(r['error'])}")
+    print(paint('\nSUMMARY', 'bold', color))
+    for label, key, shade in [('Repositories scanned', 'scanned', 'cyan'),
+                              ('Pending release', 'pending', 'yellow'),
+                              ('Up to date', 'current', 'green'),
+                              ('Without releases', 'no_release', 'purple'),
+                              ('Behind release', 'behind', 'red'),
+                              ('Errors', 'errors', 'red'),
+                              ('Unreleased commits', 'unreleased_commits', 'yellow')]:
+        print(f'  {label:<24} {paint(summary[key], shade, color)}')
+    return int(bool(errors))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,42 @@
+# git-unreleased
+
+Read-only GitHub release backlog audit for your repositories. Requires Python 3.10+ and GitHub CLI with `--paginate --slurp` support. No Python runtime dependencies.
+
+## Install
+
+Authenticate with `gh auth login`, then clone this repository and run:
+
+```sh
+mkdir -p ~/.local/bin
+install -m 755 git-unreleased ~/.local/bin/git-unreleased
+```
+
+Ensure `~/.local/bin` is in your PATH. Run `git unreleased` anywhere. The default owner is the authenticated GitHub user; `--owner` filters repositories owned by that account. It does not enumerate organization memberships.
+
+## Examples
+
+```sh
+git unreleased --details
+git unreleased --repo hotpot --links
+git unreleased --pending-only
+git unreleased --json
+git unreleased --all
+```
+
+Use `git unreleased --help` for all flags. Archived repositories and forks are skipped unless requested. Progress is sent to stderr; JSON is sent to stdout. `NO_COLOR`, `--no-color`, `--no-progress` and `--no-hyperlinks` control presentation.
+
+## Behavior
+
+The latest published stable release is preferred; if absent, the highest stable full SemVer tag is used. Floating aliases and prereleases are ignored in the fallback. GitHub's comparison API counts commits on the default branch, including merge commits. Version suggestions are heuristics based on commit messages; review them manually. Diverged branches need special attention. Repositories with no release or qualifying tag are reported separately. Exit 1 indicates scan errors; exit 0 indicates a completed scan, even when releases are pending. JSON can contain private repository names and commit messages; treat it accordingly.
+
+## Development
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m ruff check git-unreleased tests scripts
+python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=90
+```
+
+See [release process](docs/releasing.md) and [security](SECURITY.md).
