@@ -22,6 +22,8 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          python3 scripts/stamp_release.py "$TAG" git-unreleased
+          test "$(./git-unreleased --version | awk '{print $NF}')" = "${TAG#v}"
           python3 scripts/release_notes.py "$TAG" > release-notes.md
           sha256sum git-unreleased release-notes.md > SHA256SUMS
       - name: Publish
