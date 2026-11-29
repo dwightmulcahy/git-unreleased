@@ -1,6 +1,6 @@
 .PHONY: lint test coverage check
 PYTHON ?= python3
-COVERAGE_MIN ?= 90
+COVERAGE_MIN ?= 100
 
 lint:
 	$(PYTHON) -m ruff check git-unreleased tests scripts
