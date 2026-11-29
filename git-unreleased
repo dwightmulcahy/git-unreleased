@@ -13,6 +13,8 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date
 from urllib.parse import quote
 
+VERSION = '0.0.0-dev'
+
 COLORS = {'green': '92', 'yellow': '93', 'cyan': '96',
           'purple': '95', 'red': '91', 'bold': '1', 'dim': '2'}
 
@@ -206,7 +208,7 @@ def print_table(results, color, hyperlinks=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', action='version', version='%(prog)s 0.1.1')
+    parser.add_argument('--version', action='version', version=f'%(prog)s {VERSION}')
     parser.add_argument('--owner', default=None, help='Owner (defaults to authenticated GitHub user)')
     parser.add_argument('--details', action='store_true', help='Show commit messages')
     parser.add_argument('--repo', action='append', help='Filter by repository name (repeatable)')

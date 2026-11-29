@@ -135,7 +135,7 @@ def test_escape():
 
 
 def test_executable():
-    assert subprocess.check_output([str(PATH), '--version'], text=True).strip().endswith('0.1.1')
+    assert subprocess.check_output([str(PATH), '--version'], text=True).strip().endswith(cli.VERSION)
 
 def test_no_commits():
     assert cli.suggest_version('v1.2.3', []) == '-'
