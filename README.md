@@ -36,7 +36,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m ruff check git-unreleased tests scripts
-python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=90
+python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=100
 ```
 
 See [release process](docs/releasing.md) and [security](SECURITY.md).
