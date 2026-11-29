@@ -1,0 +1,10 @@
+# git-tools manifest: https://github.com/dwightmulcahy/git-tools
+schema: 1
+name: unreleased
+description: Report commits ahead of the latest GitHub release or semver tag
+script: git-unreleased
+requires: git, python3>=3.10, gh
+checksums: SHA256SUMS
+check: gh auth status
+check_hint: Run 'gh auth login' to authenticate the GitHub CLI.
+platforms: linux, darwin
