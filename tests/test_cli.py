@@ -1,9 +1,9 @@
 import importlib.machinery
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -13,8 +13,8 @@ loader = importlib.machinery.SourceFileLoader('git_unreleased', str(PATH))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 cli = importlib.util.module_from_spec(spec)
 loader.exec_module(cli)
-REPO = dict(name='demo', full_name='alice/demo', default_branch='main',
-            owner={'login': 'alice'}, archived=False, fork=False)
+REPO = {'name': 'demo', 'full_name': 'alice/demo', 'default_branch': 'main',
+        'owner': {'login': 'alice'}, 'archived': False, 'fork': False}
 
 
 @pytest.mark.parametrize('message,kind', [
@@ -37,9 +37,9 @@ def test_version(tag, kind, expected):
 
 
 def comparison(ahead=1, behind=0):
-    return dict(ahead_by=ahead, behind_by=behind,
-                status='ahead' if ahead else ('behind' if behind else 'identical'),
-                commits=[dict(sha='abc12345', commit={'message': 'feat: new'})] if ahead else [])
+    return {'ahead_by': ahead, 'behind_by': behind,
+            'status': 'ahead' if ahead else ('behind' if behind else 'identical'),
+            'commits': [{'sha': 'abc12345', 'commit': {'message': 'feat: new'}}] if ahead else []}
 
 
 def test_release(monkeypatch):
@@ -71,7 +71,7 @@ def test_error(monkeypatch):
 
 def test_paginated_comparison(monkeypatch):
     first = comparison(2)
-    extra = dict(sha='def12345', commit={'message': 'fix: bug'})
+    extra = {'sha': 'def12345', 'commit': {'message': 'fix: bug'}}
     monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, first,
         [first, {'commits': [extra]}]]))
     assert len(cli.check_repository(REPO)['commits']) == 2

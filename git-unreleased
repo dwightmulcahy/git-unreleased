@@ -5,12 +5,12 @@ import itertools
 import json
 import os
 import re
-from datetime import date
 import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import date
 from urllib.parse import quote
 
 COLORS = {'green': '92', 'yellow': '93', 'cyan': '96',
@@ -27,7 +27,7 @@ def paint(value, color, enabled):
 
 
 def gh(*args):
-    result = subprocess.run(['gh', *args], capture_output=True,
+    result = subprocess.run(['gh', *args], check=False, capture_output=True,
                             text=True, timeout=60)
     if result.returncode:
         raise RuntimeError(result.stderr.strip())
@@ -51,16 +51,16 @@ def version_tuple(tag):
 
 def classify(message):
     subject = message.splitlines()[0] if message else ''
-    if re.match(r'^\w+(?:\([^)]*\))?!:', subject) or re.search(r'^BREAKING[ -]CHANGE:', message, re.M):
+    if re.match(r'^\w+(?:\([^)]*\))?!:', subject) or re.search(r'^BREAKING[ -]CHANGE:', message, re.MULTILINE):
         return 'breaking'
-    if re.match(r'^(feat|feature)(?:\([^)]*\))?:', subject, re.I):
+    if re.match(r'^(feat|feature)(?:\([^)]*\))?:', subject, re.IGNORECASE):
         return 'feature'
-    if re.match(r'^(build|chore|fix)?\(deps[^)]*\):|^(deps|bump):|^bump ', subject, re.I):
+    if re.match(r'^(build|chore|fix)?\(deps[^)]*\):|^(deps|bump):|^bump ', subject, re.IGNORECASE):
         return 'dependency'
-    if re.match(r'^(fix|perf|revert)(?:\([^)]*\))?:', subject, re.I):
+    if re.match(r'^(fix|perf|revert)(?:\([^)]*\))?:', subject, re.IGNORECASE):
         return 'fix'
     for prefix, category in [('docs', 'docs'), ('ci', 'ci'), ('test', 'test'), ('refactor', 'refactor'), ('chore', 'chore'), ('style', 'style'), ('build', 'build')]:
-        if re.match(r'^' + prefix + r'(?:\([^)]*\))?:', subject, re.I):
+        if re.match(r'^' + prefix + r'(?:\([^)]*\))?:', subject, re.IGNORECASE):
             return category
     return 'other'
 
@@ -84,8 +84,8 @@ def suggest_version(tag, commits):
 
 def check_repository(repo):
     name, branch = repo['full_name'], repo['default_branch']
-    r = dict(repo=repo['name'], branch=branch, tag='-', ahead=0,
-             behind=0, released='-', status='OK', url='', error=None, source='-', age='-', next_version='-', commits=[], classification={})
+    r = {'repo': repo['name'], 'branch': branch, 'tag': '-', 'ahead': 0,
+         'behind': 0, 'released': '-', 'status': 'OK', 'url': '', 'error': None, 'source': '-', 'age': '-', 'next_version': '-', 'commits': [], 'classification': {}}
     try:
         try:
             release = gh('api', f'repos/{name}/releases/latest')
@@ -120,7 +120,7 @@ def check_repository(repo):
             for c in raw:
                 message = c['commit']['message']
                 kind = classify(message)
-                r['commits'].append(dict(sha=c['sha'], message=message, category=kind))
+                r['commits'].append({'sha': c['sha'], 'message': message, 'category': kind})
                 r['classification'][kind] = r['classification'].get(kind, 0) + 1
             r['next_version'] = suggest_version(r['tag'], r['commits'])
     except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError, KeyError) as exc:
@@ -253,12 +253,12 @@ def main():
     behind = [r for r in results if r['behind'] > 0 and r['ahead'] == 0 and r['status'] != 'ERROR']
     current = [r for r in results if r['status'] == 'IDENTICAL']
     selected = results if args.all else pending
-    summary = dict(scanned=len(repos), pending=len(pending), current=len(current),
-                   no_release=len(no_release), behind=len(behind), errors=len(errors),
-                   unreleased_commits=sum(r['ahead'] for r in pending))
+    summary = {'scanned': len(repos), 'pending': len(pending), 'current': len(current),
+               'no_release': len(no_release), 'behind': len(behind), 'errors': len(errors),
+               'unreleased_commits': sum(r['ahead'] for r in pending)}
     if args.json:
-        print(json.dumps(dict(repositories=selected, current=[] if args.pending_only else current, no_release=[] if args.pending_only else no_release,
-                              behind=behind, errors=errors, summary=summary), indent=2))
+        print(json.dumps({'repositories': selected, 'current': [] if args.pending_only else current, 'no_release': [] if args.pending_only else no_release,
+                          'behind': behind, 'errors': errors, 'summary': summary}, indent=2))
         return int(bool(errors))
     if selected:
         print_table(selected, color, hyperlinks)
