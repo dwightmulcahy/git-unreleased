@@ -1,6 +1,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -227,3 +228,20 @@ def test_empty_text_scan(monkeypatch, capsys):
     monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[]))
     assert cli.main() == 0
     assert 'No repositories found' in capsys.readouterr().out
+
+
+def test_entrypoint_help(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', [str(PATH), '--help'])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(PATH), run_name='__main__')
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out
+
+
+def test_entrypoint_exit_status(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', [str(PATH), '--owner', 'alice', '--json'])
+    monkeypatch.setattr(subprocess, 'run', Mock(return_value=Mock(returncode=0, stdout='[[]]')))
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(PATH), run_name='__main__')
+    assert exc.value.code == 0
+    assert json.loads(capsys.readouterr().out)['summary']['scanned'] == 0
