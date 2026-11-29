@@ -8,7 +8,8 @@ runs:
         RELEASE_TAG: ${{ github.ref_name }}
       run: |
         set -euo pipefail
-        [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+        [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Invalid stable release tag: $RELEASE_TAG"; exit 1; }
         git fetch origin main
-        git merge-base --is-ancestor "$RELEASE_TAG" origin/main
-        [[ "$(./git-unreleased --version | awk '{print $NF}')" == "${RELEASE_TAG#v}" ]]
+        git merge-base --is-ancestor "$RELEASE_TAG" origin/main || { echo "::error::Release tag is not on main"; exit 1; }
+        version="$(./git-unreleased --version | awk '{print $NF}')"
+        [[ "$version" == "${RELEASE_TAG#v}" ]] || { echo "::error::CLI version $version does not match tag $RELEASE_TAG"; exit 1; }
