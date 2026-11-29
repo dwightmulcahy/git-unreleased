@@ -135,3 +135,95 @@ def test_escape():
 
 def test_executable():
     assert subprocess.check_output([str(PATH), '--version'], text=True).strip().endswith('0.1.0')
+
+def test_no_commits():
+    assert cli.suggest_version('v1.2.3', []) == '-'
+
+
+@pytest.mark.parametrize('tag', ['v01.2.3', 'v1.02.3', 'v1.2.03', 'v1.2.3-rc.1', 'v1.2.3+build'])
+def test_invalid_versions(tag):
+    assert cli.version_tuple(tag) is None
+
+
+def test_paint_plain():
+    assert cli.paint('hello', 'green', False) == 'hello'
+    assert cli.paint('\nhello', 'green', False) == '\nhello'
+
+
+@pytest.mark.parametrize('failure', [OSError('missing gh'), ValueError('invalid JSON'),
+    KeyError('missing'), subprocess.TimeoutExpired('gh', 60)])
+def test_repository_failures(monkeypatch, failure):
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=failure))
+    result = cli.check_repository(REPO)
+    assert result['status'] == 'ERROR'
+    assert result['error']
+
+
+@pytest.mark.parametrize('flags', [['--workers', '0'], ['--all', '--pending-only']])
+def test_invalid_arguments(monkeypatch, flags):
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', *flags])
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO]))
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+
+
+def test_owner_discovery_and_empty(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--json'])
+    monkeypatch.setattr(cli, 'gh', Mock(return_value={'login': 'alice'}))
+    get_repositories = Mock(return_value=[])
+    monkeypatch.setattr(cli, 'get_repositories', get_repositories)
+    assert cli.main() == 0
+    get_repositories.assert_called_once_with('alice')
+    result = json.loads(capsys.readouterr().out)
+    assert result['summary']['scanned'] == 0
+
+
+def test_repo_filter_and_exclusions(monkeypatch, capsys):
+    archived = dict(REPO, name='archive', archived=True)
+    fork = dict(REPO, name='fork', fork=True)
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO, archived, fork]))
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, comparison()]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--repo', 'ALICE/DEMO', '--json'])
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out)['summary']['scanned'] == 1
+
+
+def row(name, status, ahead=0, behind=0):
+    return {'repo': name, 'branch': 'main', 'tag': 'v1.0.0', 'ahead': ahead,
+            'behind': behind, 'released': '-', 'status': status, 'url': 'https://github.com/alice/demo',
+            'error': 'test failure' if status == 'ERROR' else None,
+            'source': 'TAG', 'age': '-', 'next_version': '-', 'commits': [],
+            'classification': {}}
+
+
+@pytest.mark.parametrize('flags', [[], ['--json'], ['--all'], ['--pending-only']])
+def test_summary_categories(monkeypatch, capsys, flags):
+    rows = [row('current', 'IDENTICAL'), row('old', 'BEHIND', behind=2),
+            row('missing', 'NO RELEASE'), row('failed', 'ERROR'), row('diverged', 'DIVERGED', 2, 1)]
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', *flags])
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO] * len(rows)))
+    monkeypatch.setattr(cli, 'scan', Mock(return_value=rows))
+    assert cli.main() == 1
+    out = capsys.readouterr().out
+    if '--json' in flags:
+        assert json.loads(out)['summary'] == {'scanned': 5, 'pending': 1, 'current': 1,
+            'no_release': 1, 'behind': 1, 'errors': 1, 'unreleased_commits': 2}
+    else:
+        assert 'ERRORS' in out
+        assert 'failed' in out
+        assert 'SUMMARY' in out
+
+
+def test_hyperlinks_and_colors(capsys):
+    cli.print_table([row('demo', 'AHEAD', ahead=1)], True, hyperlinks=True)
+    out = capsys.readouterr().out
+    assert '\x1b]8;;https://github.com/alice/demo' in out
+    assert '\x1b[93m' in out
+
+
+def test_empty_text_scan(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice'])
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[]))
+    assert cli.main() == 0
+    assert 'No repositories found' in capsys.readouterr().out
