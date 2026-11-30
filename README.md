@@ -53,3 +53,5 @@ python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=100
 ```
 
 See [release process](docs/releasing.md) and [security](SECURITY.md).
+
+CI runs the full test suite and coverage gate on Ubuntu. The [Homebrew tap](https://github.com/dwightmulcahy/homebrew-tap) separately validates generated formula installation and smoke tests on macOS and Linux.
