@@ -43,6 +43,14 @@ def comparison(ahead=1, behind=0):
             'commits': [{'sha': 'abc12345', 'commit': {'message': 'feat: new'}}] if ahead else []}
 
 
+REAL_GET_OPEN_PRS = cli.get_open_prs
+
+
+@pytest.fixture(autouse=True)
+def empty_prs(monkeypatch):
+    monkeypatch.setattr(cli, 'get_open_prs', Mock(return_value=[]))
+
+
 def test_release(monkeypatch):
     monkeypatch.setattr(cli, 'gh', Mock(side_effect=[
         {'tag_name': 'v1.0.0', 'published_at': '2025-01-01T00:00:00Z'}, comparison()]))
@@ -195,7 +203,7 @@ def row(name, status, ahead=0, behind=0):
             'behind': behind, 'released': '-', 'status': status, 'url': 'https://github.com/alice/demo',
             'error': 'test failure' if status == 'ERROR' else None,
             'source': 'TAG', 'age': '-', 'next_version': '-', 'commits': [],
-            'classification': {}}
+            'classification': {}, 'open_pr_count': 0, 'open_prs': [], 'pr_error': None}
 
 
 @pytest.mark.parametrize('flags', [[], ['--json'], ['--all'], ['--pending-only']])
@@ -209,7 +217,8 @@ def test_summary_categories(monkeypatch, capsys, flags):
     out = capsys.readouterr().out
     if '--json' in flags:
         assert json.loads(out)['summary'] == {'scanned': 5, 'pending': 1, 'current': 1,
-            'no_release': 1, 'behind': 1, 'errors': 1, 'unreleased_commits': 2}
+            'no_release': 1, 'behind': 1, 'errors': 1, 'unreleased_commits': 2,
+            'open_prs': 0, 'repositories_with_open_prs': 0, 'pr_errors': 0}
     else:
         assert 'ERRORS' in out
         assert 'failed' in out
@@ -245,6 +254,82 @@ def test_entrypoint_exit_status(monkeypatch, capsys):
         runpy.run_path(str(PATH), run_name='__main__')
     assert exc.value.code == 0
     assert json.loads(capsys.readouterr().out)['summary']['scanned'] == 0
+
+
+def test_open_pr_pagination(monkeypatch):
+    pr = {'number': 2, 'title': 'fix: example', 'html_url': 'https://github.com/alice/demo/pull/2', 'draft': False}
+    draft = dict(pr, number=1, draft=True)
+    gh = Mock(return_value=[[pr], [draft, pr]])
+    monkeypatch.setattr(cli, 'gh', gh)
+    result = REAL_GET_OPEN_PRS('alice/demo')
+    assert [p['number'] for p in result] == [1, 2]
+    assert result[0]['draft']
+    gh.assert_called_once_with('api', 'repos/alice/demo/pulls?state=open&per_page=100', '--paginate', '--slurp')
+
+
+def test_open_pr_lookup_failure(monkeypatch):
+    monkeypatch.setattr(cli, 'get_open_prs', Mock(side_effect=RuntimeError('HTTP 403')))
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, comparison()]))
+    result = cli.check_repository(REPO)
+    assert result['status'] == 'AHEAD'
+    assert result['open_pr_count'] is None
+    assert result['pr_error'] == 'HTTP 403'
+
+
+@pytest.mark.parametrize('flags', [[], ['--pr-only'], ['--all'], ['--pending-only']])
+def test_open_pr_report(monkeypatch, capsys, flags):
+    pr = {'number': 7, 'title': 'Update dependency', 'url': 'https://github.com/alice/demo/pull/7', 'draft': True}
+    monkeypatch.setattr(cli, 'get_open_prs', Mock(return_value=[pr]))
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO]))
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, comparison(0)]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--details', *flags])
+    assert cli.main() == 0
+    out = capsys.readouterr().out
+    assert 'Open pull requests' in out
+    if '--pending-only' not in flags:
+        assert 'OPEN PRs' in out
+        assert '#7 [draft]' in out
+
+
+def test_open_pr_json_no_release(monkeypatch, capsys):
+    pr = {'number': 7, 'title': 'First PR', 'url': 'https://github.com/alice/demo/pull/7', 'draft': False}
+    monkeypatch.setattr(cli, 'get_open_prs', Mock(return_value=[pr]))
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO]))
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[RuntimeError('HTTP 404'), [[]]]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--pr-only', '--json'])
+    assert cli.main() == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['repositories'][0]['open_prs'] == [pr]
+    assert data['summary']['open_prs'] == 1
+    assert data['summary']['pending'] == 0
+
+
+def test_open_pr_error_report(monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'get_open_prs', Mock(side_effect=RuntimeError('HTTP 403')))
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[REPO]))
+    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, comparison()]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--details'])
+    assert cli.main() == 1
+    out = capsys.readouterr().out
+    assert 'PULL REQUEST LOOKUP ERRORS' in out
+    assert 'HTTP 403' in out
+    assert '?' in out
+
+
+def test_pr_only_empty(monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--pr-only'])
+    assert cli.main() == 0
+    assert 'No repositories found with open pull requests' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('flag', ['--all', '--pending-only'])
+def test_pr_only_conflict(monkeypatch, flag):
+    monkeypatch.setattr(cli, 'get_repositories', Mock(return_value=[]))
+    monkeypatch.setattr(sys, 'argv', ['git-unreleased', '--owner', 'alice', '--pr-only', flag])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
 
 
 def test_classification_table(capsys):
