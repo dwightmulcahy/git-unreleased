@@ -1,4 +1,4 @@
-# git-tools manifest: https://github.com/dwightmulcahy/git-tools
+# Homebrew discovery manifest: https://github.com/dwightmulcahy/homebrew-tap
 schema: 1
 name: unreleased
 description: Report commits ahead of the latest GitHub release or semver tag
