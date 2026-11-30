@@ -84,10 +84,23 @@ def suggest_version(tag, commits):
     return ('v' if tag.startswith('v') else '') + '.'.join(map(str, new))
 
 
+def get_open_prs(name):
+    pages = gh('api', f'repos/{name}/pulls?state=open&per_page=100', '--paginate', '--slurp')
+    return sorted({p['number']: {'number': p['number'], 'title': p['title'],
+                                'url': p['html_url'], 'draft': p['draft']}
+                   for page in pages for p in page}.values(), key=lambda p: p['number'])
+
+
 def check_repository(repo):
     name, branch = repo['full_name'], repo['default_branch']
     r = {'repo': repo['name'], 'branch': branch, 'tag': '-', 'ahead': 0,
-         'behind': 0, 'released': '-', 'status': 'OK', 'url': '', 'error': None, 'source': '-', 'age': '-', 'next_version': '-', 'commits': [], 'classification': {}}
+         'behind': 0, 'released': '-', 'status': 'OK', 'url': '', 'error': None, 'source': '-', 'age': '-', 'next_version': '-', 'commits': [], 'classification': {},
+         'open_pr_count': None, 'open_prs': [], 'pr_error': None}
+    try:
+        r['open_prs'] = get_open_prs(name)
+        r['open_pr_count'] = len(r['open_prs'])
+    except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError, KeyError) as exc:
+        r['pr_error'] = str(exc)
     try:
         try:
             release = gh('api', f'repos/{name}/releases/latest')
@@ -178,27 +191,29 @@ def scan(repos, workers, interactive, color):
 def print_table(results, color, hyperlinks=False):
     columns = [('repo', 'REPOSITORY', 'cyan'), ('tag', 'RELEASE', 'cyan'),
                ('branch', 'BRANCH', None), ('ahead', 'AHEAD', None),
-               ('behind', 'BEHIND', None), ('released', 'RELEASED', None),
+               ('behind', 'BEHIND', None), ('open_pr_count', 'OPEN PRs', None), ('released', 'RELEASED', None),
                ('status', 'STATUS', None), ('source', 'SOURCE', None), ('age', 'AGE(d)', None), ('next_version', 'NEXT', 'yellow')]
     widths = {key: max([len(label)] + [len(str(r[key])) for r in results])
               for key, label, _ in columns}
-    header = '  '.join(label.rjust(widths[key]) if key in ('ahead', 'behind')
+    header = '  '.join(label.rjust(widths[key]) if key in ('ahead', 'behind', 'open_pr_count')
                        else label.ljust(widths[key]) for key, label, _ in columns)
     print(paint(header, 'bold', color))
     print(paint('─' * len(header), 'dim', color))
     for r in results:
         cells = []
         for key, _, shade in columns:
-            value = safe_text(r[key])
+            value = '?' if r[key] is None else safe_text(r[key])
             if key == 'ahead':
                 shade = 'yellow' if r[key] else 'dim'
             elif key == 'behind':
                 shade = 'red' if r[key] else 'dim'
+            elif key == 'open_pr_count':
+                shade = 'red' if r[key] is None else ('cyan' if r[key] else 'dim')
             elif key == 'status':
                 shade = {'AHEAD': 'yellow', 'IDENTICAL': 'green',
                          'NO RELEASE': 'purple', 'ERROR': 'red',
                          'BEHIND': 'red', 'DIVERGED': 'red'}.get(value)
-            value = value.rjust(widths[key]) if key in ('ahead', 'behind') else value.ljust(widths[key])
+            value = value.rjust(widths[key]) if key in ('ahead', 'behind', 'open_pr_count') else value.ljust(widths[key])
             cell = paint(value, shade, color) if shade else value
             if key == 'repo' and hyperlinks and r['url']:
                 cell = f'\033]8;;{r["url"]}\033\\{cell}\033]8;;\033\\'
@@ -245,7 +260,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=f'%(prog)s {VERSION}')
     parser.add_argument('--owner', default=None, help='Owner (defaults to authenticated GitHub user)')
-    parser.add_argument('--details', action='store_true', help='Show commit messages')
+    parser.add_argument('--details', action='store_true', help='Show commit messages and open pull requests')
+    parser.add_argument('--pr-only', action='store_true', help='Show repositories with open pull requests only')
     parser.add_argument('--repo', action='append', help='Filter by repository name (repeatable)')
     parser.add_argument('--pending-only', action='store_true', help='Hide current and unversioned repositories')
     parser.add_argument('--no-hyperlinks', action='store_true')
@@ -281,6 +297,8 @@ def main():
             return 1
     if args.all and args.pending_only:
         parser.error('--all and --pending-only cannot be combined')
+    if args.pr_only and (args.all or args.pending_only):
+        parser.error('--pr-only cannot be combined with --all or --pending-only')
     hyperlinks = sys.stdout.isatty() and color and not args.no_hyperlinks
     results = scan(repos, args.workers, interactive, stderr_color)
     results.sort(key=lambda r: (-r['ahead'], r['repo'].lower()))
@@ -289,18 +307,24 @@ def main():
     errors = [r for r in results if r['status'] == 'ERROR']
     behind = [r for r in results if r['behind'] > 0 and r['ahead'] == 0 and r['status'] != 'ERROR']
     current = [r for r in results if r['status'] == 'IDENTICAL']
-    selected = results if args.all else pending
+    with_prs = [r for r in results if r['open_pr_count']]
+    pr_errors = [r for r in results if r['pr_error'] is not None]
+    selected = with_prs if args.pr_only else (results if args.all else pending)
     summary = {'scanned': len(repos), 'pending': len(pending), 'current': len(current),
                'no_release': len(no_release), 'behind': len(behind), 'errors': len(errors),
-               'unreleased_commits': sum(r['ahead'] for r in pending)}
+               'unreleased_commits': sum(r['ahead'] for r in pending),
+               'open_prs': sum(r['open_pr_count'] or 0 for r in results),
+               'repositories_with_open_prs': len(with_prs), 'pr_errors': len(pr_errors)}
     if args.json:
         print(json.dumps({'repositories': selected, 'current': [] if args.pending_only else current, 'no_release': [] if args.pending_only else no_release,
-                          'behind': behind, 'errors': errors, 'summary': summary}, indent=2))
-        return int(bool(errors))
+                          'behind': behind, 'errors': errors, 'summary': summary,
+                          'repositories_with_open_prs': with_prs, 'pr_errors': pr_errors}, indent=2))
+        return int(bool(errors or pr_errors))
     if selected:
         print_table(selected, color, hyperlinks)
     else:
-        print(paint('No repositories found with unreleased commits.', 'green', color))
+        message = 'No repositories found with open pull requests.' if args.pr_only else 'No repositories found with unreleased commits.'
+        print(paint(message, 'green', color))
     if args.links and pending:
         print(paint('\nCOMPARISON LINKS', 'cyan', color))
         for r in pending:
@@ -315,7 +339,16 @@ def main():
                 for c in r['commits']:
                     subject = c['message'].splitlines()[0] if c['message'] else ''
                     print(f"    {paint(c['sha'][:8], 'dim', color)} [{c['category']}] {safe_text(subject)}")
-    if not args.all and not args.pending_only:
+    if with_prs and not args.pr_only and not args.all and not args.pending_only:
+        print(paint('\nREPOSITORIES WITH OPEN PULL REQUESTS', 'cyan', color))
+        print_table(with_prs, color, hyperlinks)
+    if args.details and with_prs:
+        print(paint('\nOPEN PULL REQUEST DETAILS', 'cyan', color))
+        for r in (selected if args.pending_only else with_prs):
+            for pr in r['open_prs']:
+                draft = ' [draft]' if pr['draft'] else ''
+                print(f"  {r['repo']} #{pr['number']}{draft}: {safe_text(pr['title'])} {safe_text(pr['url'])}")
+    if not args.all and not args.pending_only and not args.pr_only:
         for title, rows, shade in [('UP TO DATE', current, 'green'), ('REPOSITORIES WITHOUT RELEASES OR VERSION TAGS', no_release, 'purple'),
                                    ('DEFAULT BRANCH BEHIND RELEASE', behind, 'red')]:
             if rows:
@@ -325,6 +358,10 @@ def main():
         print(paint('\nERRORS', 'red', color))
         for r in errors:
             print(f"  {r['repo']}: {safe_text(r['error'])}")
+    if pr_errors:
+        print(paint('\nPULL REQUEST LOOKUP ERRORS', 'red', color))
+        for r in pr_errors:
+            print(f"  {r['repo']}: {safe_text(r['pr_error'])}")
     print(paint('\nSUMMARY', 'bold', color))
     for label, key, shade in [('Repositories scanned', 'scanned', 'cyan'),
                               ('Pending release', 'pending', 'yellow'),
@@ -332,9 +369,12 @@ def main():
                               ('Without releases', 'no_release', 'purple'),
                               ('Behind release', 'behind', 'red'),
                               ('Errors', 'errors', 'red'),
-                              ('Unreleased commits', 'unreleased_commits', 'yellow')]:
+                              ('Unreleased commits', 'unreleased_commits', 'yellow'),
+                              ('Open pull requests', 'open_prs', 'cyan'),
+                              ('Repos with open PRs', 'repositories_with_open_prs', 'cyan'),
+                              ('PR lookup errors', 'pr_errors', 'red')]:
         print(f'  {label:<24} {paint(summary[key], shade, color)}')
-    return int(bool(errors))
+    return int(bool(errors or pr_errors))
 
 
 if __name__ == '__main__':

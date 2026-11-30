@@ -32,6 +32,8 @@ Ensure `~/.local/bin` is in your PATH. Run `git unreleased` anywhere. The defaul
 git unreleased --details
 git unreleased --repo hotpot --links
 git unreleased --pending-only
+git unreleased --pr-only
+git unreleased --pr-only --details
 git unreleased --json
 git unreleased --all
 ```
@@ -39,6 +41,8 @@ git unreleased --all
 Use `git unreleased --help` for all flags. Archived repositories and forks are skipped unless requested. Progress is sent to stderr; JSON is sent to stdout. `NO_COLOR`, `--no-color`, `--no-progress` and `--no-hyperlinks` control presentation.
 
 ## Behavior
+
+The OPEN PRs column counts all open pull requests (including drafts and non-default target branches). The default report includes a dedicated open-PR section, even for repositories without unreleased commits or tags. Use `--pr-only` to select repositories with open PRs, and `--details` for PR numbers, titles, draft indicators and links. `--pending-only` retains the unreleased-commit filter. JSON adds `open_pr_count`, `open_prs`, `pr_error`, and aggregate PR counts; an unknown count is null (`?` in tables), never zero. PR lookup errors preserve release results but cause exit 1.
 
 The latest published stable release is preferred; if absent, the highest stable full SemVer tag is used. Floating aliases and prereleases are ignored in the fallback. GitHub's comparison API counts commits on the default branch, including merge commits. Version suggestions are heuristics based on commit messages; review them manually. Diverged branches need special attention. Repositories with no release or qualifying tag are reported separately. Exit 1 indicates scan errors; exit 0 indicates a completed scan, even when releases are pending. JSON can contain private repository names and commit messages; treat it accordingly.
 
