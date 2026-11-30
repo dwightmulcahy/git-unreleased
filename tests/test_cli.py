@@ -245,3 +245,24 @@ def test_entrypoint_exit_status(monkeypatch, capsys):
         runpy.run_path(str(PATH), run_name='__main__')
     assert exc.value.code == 0
     assert json.loads(capsys.readouterr().out)['summary']['scanned'] == 0
+
+
+def test_classification_table(capsys):
+    rows = [
+        {'repo': 'long-repository', 'classification': {'feature': 5, 'fix': 12, 'ci': 3}},
+        {'repo': 'short', 'classification': {'docs': 1, 'fix': 2}},
+    ]
+    cli.print_classification(rows, False)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ['REPOSITORY', 'FEAT', 'FIX', 'CI', 'DOCS', 'TOTAL']
+    assert lines[2].split() == ['long-repository', '5', '12', '3', '·', '20']
+    assert lines[3].split() == ['short', '·', '2', '·', '1', '3']
+    assert lines[-1].split() == ['TOTAL', '5', '14', '3', '1', '23']
+    assert len({len(line) for line in lines}) == 1
+
+
+def test_classification_colors(capsys):
+    cli.print_classification([{'repo': 'demo', 'classification': {'breaking': 1}}], True)
+    out = capsys.readouterr().out
+    assert '\x1b[91m' in out
+    assert 'BREAK' in out

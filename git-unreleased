@@ -206,6 +206,41 @@ def print_table(results, color, hyperlinks=False):
         print('  '.join(cells).rstrip())
 
 
+def print_classification(results, color):
+    categories = [('breaking', 'BREAK', 'red'), ('feature', 'FEAT', 'green'),
+                  ('fix', 'FIX', 'yellow'), ('dependency', 'DEPS', 'cyan'),
+                  ('refactor', 'REFAC', 'cyan'), ('build', 'BUILD', 'cyan'),
+                  ('ci', 'CI', 'cyan'), ('test', 'TEST', 'cyan'),
+                  ('docs', 'DOCS', 'cyan'), ('chore', 'CHORE', 'dim'),
+                  ('style', 'STYLE', 'dim'), ('other', 'OTHER', 'dim')]
+    totals = {key: sum(r['classification'].get(key, 0) for r in results)
+              for key, _, _ in categories}
+    active = [(key, label, shade) for key, label, shade in categories if totals[key]]
+    name_width = max([len('REPOSITORY'), len('TOTAL')] +
+                     [len(safe_text(r['repo'])) for r in results])
+    total_width = max(len('TOTAL'), len(str(sum(totals.values()))))
+    widths = {key: max(len(label), len(str(totals[key]))) for key, label, _ in active}
+    header = '  '.join(['REPOSITORY'.ljust(name_width)] +
+                       [label.rjust(widths[key]) for key, label, _ in active] +
+                       ['TOTAL'.rjust(total_width)])
+    rule = '─' * len(header)
+    print(paint(header, 'bold', color))
+    print(paint(rule, 'dim', color))
+    for r in results:
+        counts = r['classification']
+        cells = [paint(safe_text(r['repo']).ljust(name_width), 'cyan', color)]
+        for key, _, shade in active:
+            count = counts.get(key, 0)
+            cells.append(paint((str(count) if count else '·').rjust(widths[key]),
+                               shade if count else 'dim', color))
+        cells.append(paint(str(sum(counts.values())).rjust(total_width), 'bold', color))
+        print('  '.join(cells))
+    print(paint(rule, 'dim', color))
+    print(paint('  '.join(['TOTAL'.ljust(name_width)] +
+                          [str(totals[key]).rjust(widths[key]) for key, _, _ in active] +
+                          [str(sum(totals.values())).rjust(total_width)]), 'bold', color))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=f'%(prog)s {VERSION}')
@@ -272,9 +307,11 @@ def main():
             print(f"  {paint(r['repo'], 'cyan', color)}: {r['url']}")
     if pending:
         print(paint('\nCOMMIT CLASSIFICATION (suggestions are heuristic)', 'cyan', color))
-        for r in pending:
-            print(f"  {r['repo']}: " + ', '.join(f'{k}={v}' for k,v in sorted(r['classification'].items())))
-            if args.details:
+        print_classification(pending, color)
+        if args.details:
+            print(paint('\nCOMMIT DETAILS', 'cyan', color))
+            for r in pending:
+                print(paint(safe_text(r['repo']), 'cyan', color))
                 for c in r['commits']:
                     subject = c['message'].splitlines()[0] if c['message'] else ''
                     print(f"    {paint(c['sha'][:8], 'dim', color)} [{c['category']}] {safe_text(subject)}")
