@@ -4,6 +4,17 @@ Read-only GitHub release backlog audit for your repositories. Requires Python 3.
 
 ## Install
 
+With [Homebrew](https://brew.sh) (macOS or Linux), which also installs `gh` and Python:
+
+```sh
+brew install dwightmulcahy/tap/git-unreleased
+gh auth login
+```
+
+Upgrade with `brew upgrade git-unreleased`.
+
+### Manual
+
 Authenticate with `gh auth login`, then clone this repository and run:
 
 ```sh
