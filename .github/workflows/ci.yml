@@ -30,3 +30,5 @@ jobs:
           go test -coverprofile=go-coverage.out ./...
           go tool cover -func=go-coverage.out
           test "$(go tool cover -func=go-coverage.out | awk '/^total:/ {print $3}')" = "100.0%"
+      - name: Compare Python and Go executables
+        run: python3 tests/executable_parity.py
