@@ -25,9 +25,15 @@ jobs:
           python3 scripts/stamp_release.py "$TAG" git-unreleased
           test "$(./git-unreleased --version | awk '{print $NF}')" = "${TAG#v}"
           python3 scripts/release_notes.py "$TAG" > release-notes.md
-          sha256sum git-unreleased release-notes.md > SHA256SUMS
+          bash scripts/build_go_artifacts.sh "$TAG" dist-go
+          (cd dist-go && sha256sum -c SHA256SUMS)
+          test "$(dist-go/git-unreleased-linux-amd64 --version)" = "git-unreleased ${TAG#v}"
+          mv dist-go/git-unreleased-*-* .
+          sha256sum git-unreleased release-notes.md git-unreleased-{linux,darwin}-{amd64,arm64} > SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" git-unreleased SHA256SUMS release-notes.md --verify-tag --title "$TAG" --notes-file release-notes.md
+        run: |
+          gh release create "$TAG" git-unreleased git-unreleased-{linux,darwin}-{amd64,arm64} SHA256SUMS release-notes.md \
+            --verify-tag --title "$TAG" --notes-file release-notes.md
