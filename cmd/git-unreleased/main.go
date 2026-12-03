@@ -18,6 +18,8 @@ func terminal(f *os.File) bool {
  return err==nil && info.Mode()&os.ModeCharDevice!=0
 }
 
+var exitProcess = os.Exit
+
 func main(){
  ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  code:=cli.Run(ctx,os.Args[1:],version,github.New(),os.Stdout,os.Stderr,cli.Environment{
@@ -25,5 +27,5 @@ func main(){
   NoColor:os.Getenv("NO_COLOR")!="",DumbTerminal:os.Getenv("TERM")=="dumb",Now:time.Now,
  })
  cancel()
- os.Exit(code)
+ exitProcess(code)
 }
