@@ -1,10 +1,10 @@
 # git-unreleased
 
-Read-only GitHub release backlog audit for your repositories. Requires Python 3.10+ and GitHub CLI with `--paginate --slurp` support. No Python runtime dependencies.
+Read-only GitHub release backlog audit for your repositories. Requires GitHub CLI with `--paginate --slurp` support. Releases ship static Go binaries for macOS and Linux (Intel and ARM); the original Python 3.10+ script is still published and kept in parity.
 
 ## Install
 
-With [Homebrew](https://brew.sh) (macOS or Linux), which also installs `gh` and Python:
+With [Homebrew](https://brew.sh) (macOS or Linux), which installs the Go binary for your platform and `gh`:
 
 ```sh
 brew install dwightmulcahy/tap/git-unreleased
@@ -15,14 +15,15 @@ Upgrade with `brew upgrade git-unreleased`.
 
 ### Manual
 
-Authenticate with `gh auth login`, then clone this repository and run:
+Authenticate with `gh auth login`, then download `git-unreleased-<os>-<arch>` (`os`: `darwin` or `linux`; `arch`: `amd64` or `arm64`) and `SHA256SUMS` from the latest GitHub release, verify, and install:
 
 ```sh
+sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.local/bin
-install -m 755 git-unreleased ~/.local/bin/git-unreleased
+install -m 755 git-unreleased-<os>-<arch> ~/.local/bin/git-unreleased
 ```
 
-For a versioned installation, download the executable from the GitHub release and verify its checksum before installing; source checkouts report `0.0.0-dev`.
+The Python script `git-unreleased` (Python 3.10+) is also attached to each release and can be installed the same way; from a source checkout it reports `0.0.0-dev`.
 
 Ensure `~/.local/bin` is in your PATH. Run `git unreleased` anywhere. The default owner is the authenticated GitHub user; `--owner` filters repositories owned by that account. It does not enumerate organization memberships.
 
