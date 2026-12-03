@@ -1,10 +1,10 @@
 """Offline executable parity check; run with python tests/executable_parity.py."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = r'''#!/usr/bin/env python3
@@ -62,7 +62,7 @@ def main():
                  ["--workers","0"], ["--all","--pending-only"]]
         for args in cases:
             commands = [[sys.executable,str(ROOT/"git-unreleased")],[str(binary)]]
-            results = [subprocess.run(cmd+["--json","--no-progress"]+args,env=env,
+            results = [subprocess.run(cmd+["--json","--no-progress"]+args,check=False,env=env,
                                       capture_output=True,text=True,timeout=60) for cmd in commands]
             left,right = results
             assert left.returncode == right.returncode, (args,left.returncode,right.returncode,left.stderr,right.stderr)
