@@ -6,6 +6,8 @@ import (
  "flag"
  "fmt"
  "io"
+ "strings"
+ "sync"
  "time"
 
  "github.com/dwightmulcahy/git-unreleased/internal/github"
@@ -19,6 +21,7 @@ type Backend interface {
 type Environment struct {
  StdoutTTY, StderrTTY, NoColor, DumbTerminal bool
  Now func() time.Time
+ Width int
 }
 
 func Run(ctx context.Context,args []string,version string,backend Backend,stdout,stderr io.Writer,env Environment)int{
@@ -35,11 +38,35 @@ func Run(ctx context.Context,args []string,version string,backend Backend,stdout
  start:=env.Now()
  fmt.Fprintf(stderr,"Checking %d repositories...\n",len(repos))
  done,pending:=0,0
+ last:="Starting..."
+ var mu sync.Mutex
+ frame:=0
+ render:=func(){
+  fmt.Fprintf(stderr,"\r\x1b[2K%s",paint(progressLine(done,len(repos),pending,frame,last,env.Now().Sub(start),env.Width),"96",color&&env.StderrTTY))
+  frame++
+ }
+ stop:=make(chan struct{})
+ var wg sync.WaitGroup
+ if interactive {
+  render()
+  wg.Add(1)
+  go func(){
+   defer wg.Done()
+   ticker:=time.NewTicker(100*time.Millisecond)
+   defer ticker.Stop()
+   for {select {case <-stop:return;case <-ticker.C:mu.Lock();render();mu.Unlock()}}
+  }()
+ }
  results:=backend.Scan(ctx,repos,o.Workers,start,func(r github.ScanResult){
+  mu.Lock()
+  defer mu.Unlock()
   done++
   if r.Ahead>0&&r.Status!="ERROR"{pending++}
-  if interactive{fmt.Fprintf(stderr,"\r\x1b[2K%s",paint(fmt.Sprintf("[%d/%d] Pending: %d | %s",done,len(repos),pending,safeText(r.Repository.Name)),"96",color&&env.StderrTTY))}
+  last=safeText(r.Repository.Name)
+  if interactive{render()}
  })
+ close(stop)
+ wg.Wait()
  if interactive{fmt.Fprint(stderr,"\r\x1b[2K")}
  fmt.Fprintln(stderr,paint(fmt.Sprintf("✓ Checked %d repositories in %.1fs. %d pending releases.",len(repos),env.Now().Sub(start).Seconds(),pending),"92",color&&env.StderrTTY))
  report:=BuildReport(results,o)
@@ -48,4 +75,18 @@ func Run(ctx context.Context,args []string,version string,backend Backend,stdout
  }
  if err!=nil{fmt.Fprintln(stderr,safeText(err.Error()));return 1}
  return report.ExitCode()
+}
+
+func progressLine(done,total,pending,frame int,last string,elapsed time.Duration,width int)string{
+ fraction:=1.0
+ if total>0{fraction=float64(done)/float64(total)}
+ filled:=int(20*fraction)
+ if filled>20{filled=20}
+ eta:="--"
+ if done>0{eta=fmt.Sprintf("%.1fs",elapsed.Seconds()/float64(done)*float64(max(0,total-done)))}
+ line:=fmt.Sprintf("%c %s%s %5.1f%% [%d/%d] Pending: %d | ETA: %s | %s","|/-\\"[frame%4],strings.Repeat("█",filled),strings.Repeat("░",20-filled),fraction*100,done,total,pending,eta,last)
+ if width<=0{width=100}
+ chars:=[]rune(line)
+ if len(chars)>=width{chars=chars[:max(1,width-1)]}
+ return string(chars)
 }
