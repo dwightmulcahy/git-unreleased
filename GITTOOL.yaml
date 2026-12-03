@@ -3,8 +3,10 @@ schema: 1
 name: unreleased
 description: Report commits ahead of the latest GitHub release or semver tag
 script: git-unreleased
-requires: git, python3>=3.10, gh
+binary: git-unreleased-{os}-{arch}
+requires: git, gh
 checksums: SHA256SUMS
+test: --version
 check: gh auth status
 check_hint: Run 'gh auth login' to authenticate the GitHub CLI.
 platforms: linux, darwin
