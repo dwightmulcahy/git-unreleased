@@ -63,7 +63,9 @@ def main():
                  ["--min-bump","major"], ["--min-bump","minor"], ["--min-bump","patch"],
                  ["--min-bump","review"], ["--type","fix,docs"], ["--type","docs","--type","feature"],
                  ["--min-bump","minor","--type","docs"], ["--type","fix","--pr-only"],
-                 ["--min-bump","bad"], ["--type","bad"]]
+                 ["--min-bump","bad"], ["--type","bad"],
+                 ["-m","minor","-t","feature"], ["-p","-t","fix"], ["-a","-A","-F"],
+                 ["-o","alice","-w","1","-r","pending"], ["-d","-l","-C","-P","-H"], ["-u"]]
         for args in cases:
             commands = [[sys.executable,str(ROOT/"git-unreleased")],[str(binary)]]
             results = [subprocess.run(cmd+["--json","--no-progress"]+args,check=False,env=env,
