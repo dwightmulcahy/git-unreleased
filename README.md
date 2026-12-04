@@ -1,6 +1,6 @@
 # git-unreleased
 
-Read-only GitHub release backlog audit for your repositories. Requires GitHub CLI: the token from `gh auth token` is read once and the REST API is called directly over reused connections (`GH_HOST` selects GitHub Enterprise Server); without a token every request falls back to `gh api --paginate --slurp`. Releases ship static Go binaries for macOS and Linux (Intel and ARM); the original Python 3.10+ script is still published and kept in parity.
+Read-only GitHub release backlog audit for your repositories. Requires GitHub CLI: the token from `gh auth token` is read once and the REST API is called directly over reused connections (`GH_HOST` selects GitHub Enterprise Server); without a token every request falls back to `gh api --paginate --slurp`. Releases ship static Go binaries for macOS and Linux (Intel and ARM).
 
 ## Install
 
@@ -22,8 +22,6 @@ sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-mi
 mkdir -p ~/.local/bin
 install -m 755 git-unreleased-<os>-<arch> ~/.local/bin/git-unreleased
 ```
-
-The Python script `git-unreleased` (Python 3.10+) is also attached to each release and can be installed the same way; from a source checkout it reports `0.0.0-dev`.
 
 Ensure `~/.local/bin` is in your PATH. Run `git unreleased` anywhere. The default owner is the authenticated GitHub user; `--owner` filters repositories owned by that account. It does not enumerate organization memberships.
 
@@ -50,11 +48,8 @@ The latest published stable release is preferred; if absent, the highest stable 
 ## Development
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt
-python -m ruff check git-unreleased tests scripts
-python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=100
+make check
+make build
 ```
 
 See [release process](docs/releasing.md) and [security](SECURITY.md).

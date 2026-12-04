@@ -7,19 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  python:
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.10', '3.12', '3.14']
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, from repo-template
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7, from repo-template
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python -m pip install -r requirements-dev.txt
-      - run: make check PYTHON=python
   go-domain:
     runs-on: ubuntu-latest
     steps:
@@ -30,8 +17,6 @@ jobs:
           go test -coverprofile=go-coverage.out ./...
           go tool cover -func=go-coverage.out
           test "$(go tool cover -func=go-coverage.out | awk '/^total:/ {print $3}')" = "100.0%"
-      - name: Compare Python and Go executables
-        run: python3 tests/executable_parity.py
 
       - name: Test native release notes
         run: bash scripts/test_release_notes.sh
