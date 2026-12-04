@@ -59,7 +59,11 @@ def main():
         cases = [[], ["--all"], ["--pending-only"], ["--pr-only"],
                  ["--repo","ALICE/tag"], ["--include-archived","--include-forks"],
                  ["--owner","alice","--workers","1"], ["--repo","missing"],
-                 ["--workers","0"], ["--all","--pending-only"]]
+                 ["--workers","0"], ["--all","--pending-only"],
+                 ["--min-bump","major"], ["--min-bump","minor"], ["--min-bump","patch"],
+                 ["--min-bump","review"], ["--type","fix,docs"], ["--type","docs","--type","feature"],
+                 ["--min-bump","minor","--type","docs"], ["--type","fix","--pr-only"],
+                 ["--min-bump","bad"], ["--type","bad"]]
         for args in cases:
             commands = [[sys.executable,str(ROOT/"git-unreleased")],[str(binary)]]
             results = [subprocess.run(cmd+["--json","--no-progress"]+args,check=False,env=env,
