@@ -32,3 +32,6 @@ jobs:
           test "$(go tool cover -func=go-coverage.out | awk '/^total:/ {print $3}')" = "100.0%"
       - name: Compare Python and Go executables
         run: python3 tests/executable_parity.py
+
+      - name: Test native release notes
+        run: bash scripts/test_release_notes.sh
