@@ -1,30 +1,8 @@
-# Python bytecode
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Testing and coverage
-.pytest_cache/
-.coverage
-.coverage.*
-coverage.xml
-htmlcov/
-.tox/
-.nox/
-
-# Linting and type checking
-.ruff_cache/
-.mypy_cache/
-
-# Build and release artifacts
+# Build and coverage
 build/
 dist/
-*.egg-info/
+dist-go/
+go-coverage.out
 release-notes.md
 SHA256SUMS
 
