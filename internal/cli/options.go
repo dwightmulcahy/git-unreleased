@@ -23,6 +23,7 @@ func Parse(args []string, stderr io.Writer) (Options,error) {
  var o Options
  f:=flag.NewFlagSet("git-unreleased",flag.ContinueOnError)
  f.SetOutput(stderr)
+ f.Usage=func(){writeHelp(stderr,false)}
  f.StringVar(&o.Owner,"owner","","Owner (defaults to authenticated GitHub user)")
  f.Func("repo","Filter by repository name (repeatable)",func(s string)error{o.Repos=append(o.Repos,s);return nil})
  f.Func("min-bump","Minimum release significance (review, patch, minor, major)",func(s string)error{
