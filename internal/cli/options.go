@@ -41,6 +41,10 @@ func Parse(args []string, stderr io.Writer) (Options,error) {
  for _,b:=range []struct{name,help string;target *bool}{
  {"version","Show version",&o.Version},{"details","Show commit and PR details",&o.Details},{"pr-only","Only repositories with open PRs",&o.PROnly},{"pending-only","Hide current and unversioned repositories",&o.PendingOnly},{"all","Show all scanned repositories",&o.All},{"include-archived","Include archived repositories",&o.IncludeArchived},{"include-forks","Include forks",&o.IncludeForks},{"json","Machine-readable results",&o.JSON},{"links","Show comparison URLs",&o.Links},{"no-color","Disable color",&o.NoColor},{"no-progress","Disable interactive progress",&o.NoProgress},{"no-hyperlinks","Disable terminal hyperlinks",&o.NoHyperlinks},
  }{f.BoolVar(b.target,b.name,false,b.help)}
+ for long,short:=range map[string]string{"version":"v","owner":"o","details":"d","pr-only":"p","repo":"r","pending-only":"u","all":"a","include-archived":"A","include-forks":"F","json":"j","links":"l","workers":"w","no-color":"C","no-progress":"P","no-hyperlinks":"H","min-bump":"m","type":"t"}{
+  original:=f.Lookup(long)
+  f.Var(original.Value,short,original.Usage+" (alias for --"+long+")")
+ }
  if err:=f.Parse(args);err!=nil{return o,err}
  if f.NArg()!=0{return o,fmt.Errorf("unexpected arguments: %s",strings.Join(f.Args()," "))}
  if o.Workers<1{return o,fmt.Errorf("--workers must be at least 1")}
