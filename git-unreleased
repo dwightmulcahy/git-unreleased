@@ -333,6 +333,23 @@ def print_classification(results, color):
                           [str(sum(totals.values())).rjust(total_width)]), 'bold', color))
 
 
+BUMP_LEVELS = {'review': 1, 'patch': 2, 'minor': 3, 'major': 4}
+COMMIT_TYPES = {'breaking', 'feature', 'fix', 'dependency', 'refactor', 'build',
+                'docs', 'ci', 'test', 'chore', 'style', 'other'}
+
+
+def matches_commits(row, minimum, types):
+    if row['status'] == 'ERROR' or row['pr_error'] is not None:
+        return True  # Never conceal scan failures.
+    if not minimum and not types:
+        return True
+    kinds = {key for key, count in row['classification'].items() if count > 0}
+    level = (4 if 'breaking' in kinds else 3 if 'feature' in kinds else
+             2 if kinds & {'fix', 'dependency', 'refactor', 'build', 'other'} else
+             int(bool(kinds)))
+    return level >= BUMP_LEVELS.get(minimum, 0) and (not types or bool(kinds & types))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=f'%(prog)s {VERSION}')
@@ -350,7 +367,12 @@ def main():
     parser.add_argument('--workers', type=int, default=8, help='Concurrent workers')
     parser.add_argument('--no-color', action='store_true')
     parser.add_argument('--no-progress', action='store_true')
+    parser.add_argument('--min-bump', choices=BUMP_LEVELS, help='Minimum release significance')
+    parser.add_argument('--type', action='append', default=[], help='Commit types (comma-separated, repeatable)')
     args = parser.parse_args()
+    types = {kind.strip() for value in args.type for kind in value.split(',')}
+    if types - COMMIT_TYPES:
+        parser.error('Invalid commit type: ' + ', '.join(sorted(types - COMMIT_TYPES)))
     if args.workers < 1:
         parser.error('--workers must be at least 1')
     allow_color = not (args.no_color or args.json or 'NO_COLOR' in os.environ or os.environ.get('TERM') == 'dumb')
@@ -378,6 +400,7 @@ def main():
         parser.error('--pr-only cannot be combined with --all or --pending-only')
     hyperlinks = sys.stdout.isatty() and color and not args.no_hyperlinks
     results = scan(repos, args.workers, interactive, stderr_color)
+    results = [r for r in results if matches_commits(r, args.min_bump, types)]
     results.sort(key=lambda r: (-r['ahead'], r['repo'].lower()))
     pending = [r for r in results if r['ahead'] > 0 and r['status'] != 'ERROR']
     no_release = [r for r in results if r['status'] == 'NO RELEASE']
