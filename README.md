@@ -1,6 +1,6 @@
 # git-unreleased
 
-Read-only GitHub release backlog audit for your repositories. Requires GitHub CLI with `--paginate --slurp` support. Releases ship static Go binaries for macOS and Linux (Intel and ARM); the original Python 3.10+ script is still published and kept in parity.
+Read-only GitHub release backlog audit for your repositories. Requires GitHub CLI: the token from `gh auth token` is read once and the REST API is called directly over reused connections (`GH_HOST` selects GitHub Enterprise Server); without a token every request falls back to `gh api --paginate --slurp`. Releases ship static Go binaries for macOS and Linux (Intel and ARM); the original Python 3.10+ script is still published and kept in parity.
 
 ## Install
 

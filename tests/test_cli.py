@@ -4,6 +4,8 @@ import json
 import runpy
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -49,6 +51,7 @@ REAL_GET_OPEN_PRS = cli.get_open_prs
 @pytest.fixture(autouse=True)
 def empty_prs(monkeypatch):
     monkeypatch.setattr(cli, 'get_open_prs', Mock(return_value=[]))
+    monkeypatch.setattr(cli, 'AUTH', {'token': None})  # gh CLI path unless a test opts in
 
 
 def test_release(monkeypatch):
@@ -249,7 +252,8 @@ def test_entrypoint_help(monkeypatch, capsys):
 
 def test_entrypoint_exit_status(monkeypatch, capsys):
     monkeypatch.setattr(sys, 'argv', [str(PATH), '--owner', 'alice', '--json'])
-    monkeypatch.setattr(subprocess, 'run', Mock(return_value=Mock(returncode=0, stdout='[[]]')))
+    monkeypatch.setattr(subprocess, 'run', Mock(side_effect=lambda args, **_: Mock(  # no token: gh CLI path
+        returncode=1 if args[1] == 'auth' else 0, stdout='' if args[1] == 'auth' else '[[]]')))
     with pytest.raises(SystemExit) as exc:
         runpy.run_path(str(PATH), run_name='__main__')
     assert exc.value.code == 0
@@ -351,3 +355,92 @@ def test_classification_colors(capsys):
     out = capsys.readouterr().out
     assert '\x1b[91m' in out
     assert 'BREAK' in out
+
+
+class FakeAPI(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.headers['Authorization'] != 'Bearer tok' or self.headers['X-GitHub-Api-Version'] != '2022-11-28':
+            return self.reply(401, b'{"message": "Bad credentials"}')
+        if self.path == '/user':
+            return self.reply(200, b'{"login": "demo"}')
+        if self.path == '/items?page=2':
+            return self.reply(200, b'[2]')
+        if self.path == '/items':
+            base = f'http://127.0.0.1:{self.server.server_port}'
+            return self.reply(200, b'[1]', Link=f'<{base}/items?page=2>; rel="next", <{base}/items?page=2>; rel="last"')
+        if self.path == '/missing':
+            return self.reply(404, b'{"message": "Not Found"}')
+        return self.reply(418, b'nope')
+
+    def reply(self, code, body, **headers):
+        self.send_response(code)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def fake_api(monkeypatch):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), FakeAPI)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv('GIT_UNRELEASED_API_URL', f'http://127.0.0.1:{server.server_port}/')
+    monkeypatch.setattr(cli, 'AUTH', {'token': 'tok'})
+    monkeypatch.setattr(cli.subprocess, 'run', Mock(side_effect=AssertionError('gh spawned')))
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_http_api(fake_api):
+    assert cli.gh('api', 'user') == {'login': 'demo'}
+    assert cli.gh('api', 'items', '--paginate', '--slurp') == [[1], [2]]
+    assert cli.gh('api', 'items') == [1]
+    with pytest.raises(RuntimeError, match=r'^gh: Not Found \(HTTP 404\)$'):
+        cli.gh('api', 'missing')
+    with pytest.raises(RuntimeError, match=r"^gh: I'm a Teapot \(HTTP 418\)$|^gh: .* \(HTTP 418\)$"):
+        cli.gh('api', 'teapot')
+
+
+def test_http_unreachable(monkeypatch):
+    monkeypatch.setenv('GIT_UNRELEASED_API_URL', 'http://127.0.0.1:1')
+    monkeypatch.setattr(cli, 'AUTH', {'token': 'tok'})
+    with pytest.raises(RuntimeError, match='^gh: '):
+        cli.gh('api', 'user')
+
+
+def test_auth_token(monkeypatch):
+    monkeypatch.setattr(cli, 'AUTH', {})
+    monkeypatch.setenv('GH_HOST', 'ghe.example.com')
+    run = Mock(return_value=Mock(returncode=0, stdout='tok\n'))
+    monkeypatch.setattr(cli.subprocess, 'run', run)
+    assert cli.auth_token() == 'tok' and cli.auth_token() == 'tok'
+    assert run.call_count == 1 and run.call_args.args[0] == ['gh', 'auth', 'token', '--hostname', 'ghe.example.com']
+    for outcome in (Mock(return_value=Mock(returncode=1, stdout='')), Mock(return_value=Mock(returncode=0, stdout=' ')),
+                    Mock(side_effect=OSError('no gh')), Mock(side_effect=subprocess.TimeoutExpired('gh', 10))):
+        monkeypatch.setattr(cli, 'AUTH', {})
+        monkeypatch.setattr(cli.subprocess, 'run', outcome)
+        assert cli.auth_token() is None
+
+
+@pytest.mark.parametrize('env, expected', [
+    ({}, 'https://api.github.com'), ({'GH_HOST': 'GitHub.com'}, 'https://api.github.com'),
+    ({'GH_HOST': 'ghe.example.com'}, 'https://ghe.example.com/api/v3'),
+    ({'GIT_UNRELEASED_API_URL': 'http://x/', 'GH_HOST': 'ghe'}, 'http://x')])
+def test_api_base(monkeypatch, env, expected):
+    monkeypatch.delenv('GH_HOST', raising=False)
+    monkeypatch.delenv('GIT_UNRELEASED_API_URL', raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert cli.api_base() == expected
+
+
+@pytest.mark.parametrize('header, expected', [
+    (None, None), ('<https://x/a?page=3>; rel="next"', 'https://x/a?page=3'),
+    ('<https://x/p>; rel="prev", <https://x/n>; rel="next"', 'https://x/n'), ('<https://x/l>; rel="last"', None)])
+def test_next_link(header, expected):
+    assert cli.next_link(header) == expected
