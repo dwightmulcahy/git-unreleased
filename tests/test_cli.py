@@ -81,9 +81,10 @@ def test_error(monkeypatch):
 def test_paginated_comparison(monkeypatch):
     first = comparison(2)
     extra = {'sha': 'def12345', 'commit': {'message': 'fix: bug'}}
-    monkeypatch.setattr(cli, 'gh', Mock(side_effect=[{'tag_name': 'v1.0.0'}, first,
-        [first, {'commits': [extra]}]]))
+    gh = Mock(side_effect=[{'tag_name': 'v1.0.0'}, first, [{'commits': [extra]}]])
+    monkeypatch.setattr(cli, 'gh', gh)
     assert len(cli.check_repository(REPO)['commits']) == 2
+    assert gh.call_args.args[1].endswith('?per_page=100&page=2')  # page 1 is not fetched twice
 
 
 def test_incomplete(monkeypatch):

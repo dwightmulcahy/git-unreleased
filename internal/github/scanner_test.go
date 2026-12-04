@@ -34,6 +34,7 @@ func TestCheckRepository(t *testing.T) {
      if mode=="compare-error"{return nil,errors.New("compare failed")}
      if mode=="identical"{return []byte(`{"status":"identical"}`),nil}
      if len(args)>2 {
+      if !strings.HasSuffix(endpoint,"?per_page=100&page=2"){return nil,errors.New("refetched page 1: "+endpoint)}
       if mode=="page-error"{return nil,errors.New("page failed")}
       if mode=="incomplete"{return []byte(`[]`),nil}
       return []byte(`[{"commits":[{"sha":"a","commit":{"message":"fix: old"}}]},{"commits":[{"sha":"a","commit":{"message":"feat: new"}},{"sha":"b","commit":{"message":"docs: x"}}]}]`),nil
@@ -71,7 +72,8 @@ func TestScan(t *testing.T){
   peak.Store(0)
   count:=0
   got:=c.Scan(context.Background(),repos,workers,time.Now(),func(ScanResult){count++})
-  if count!=3||len(got)!=3||peak.Load()>int32(max(1,workers)){t.Fatal(count,got,peak.Load())}
+  // each worker has at most two requests in flight: open PRs alongside the release/compare chain
+  if count!=3||len(got)!=3||peak.Load()>int32(2*max(1,workers)){t.Fatal(count,got,peak.Load())}
   for i,r:=range got{if r.Repository.Name!=repos[i].Name||r.Error==nil{t.Fatal(r)}}
  }
  if len(c.Scan(context.Background(),nil,2,time.Now(),nil))!=0{t.Fatal("empty scan")}

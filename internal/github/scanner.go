@@ -50,8 +50,14 @@ type comparison struct {
 func (c Client) CheckRepository(ctx context.Context, repo Repository, today time.Time) ScanResult {
  r := ScanResult{Repository:repo, Tag:"-", Source:"-", Released:"-", Status:"OK", NextVersion:"-", Commits:[]Commit{}, Classification:map[string]int{}, OpenPRs:[]PullRequest{}}
  prefix := "repos/"+repo.FullName
+ // Open PRs don't depend on the release/compare chain: fetch them alongside it.
  var pulls [][]PullRequest
- if err := c.API(ctx,prefix+"/pulls?state=open&per_page=100",true,&pulls); err != nil {
+ var prErr error
+ prDone := make(chan struct{})
+ go func(){ defer close(prDone); prErr = c.API(ctx,prefix+"/pulls?state=open&per_page=100",true,&pulls) }()
+ if err:=c.compareRepository(ctx,prefix,today,&r);err!=nil { r.Status="ERROR";r.Error=err }
+ <-prDone
+ if err := prErr; err != nil {
   r.PRError=err
  } else {
   byNumber:=map[int]PullRequest{}
@@ -61,7 +67,6 @@ func (c Client) CheckRepository(ctx context.Context, repo Repository, today time
   n:=len(r.OpenPRs)
   r.PRCount=&n
  }
- if err:=c.compareRepository(ctx,prefix,today,&r);err!=nil { r.Status="ERROR";r.Error=err }
  return r
 }
 
@@ -97,9 +102,9 @@ func (c Client) compareRepository(ctx context.Context,prefix string,today time.T
  if r.Ahead==0{return nil}
  raw:=cmp.Commits
  if len(raw)<r.Ahead {
+  // page 1 is already in hand: only fetch the rest
   var pages []comparison
-  if err:=c.API(ctx,endpoint,true,&pages);err!=nil{return err}
-  raw=nil
+  if err:=c.API(ctx,endpoint+"&page=2",true,&pages);err!=nil{return err}
   for _,page:=range pages {raw=append(raw,page.Commits...)}
  }
  positions:=map[string]int{}
@@ -119,7 +124,8 @@ func (c Client) compareRepository(ctx context.Context,prefix string,today time.T
  return nil
 }
 
-// Scan bounds concurrent API work and preserves input ordering. Progress is
+// Scan bounds concurrent API work (each worker keeps at most two requests in
+// flight) and preserves input ordering. Progress is
 // called serially as results arrive; cancellation propagates to gh requests.
 func (c Client) Scan(ctx context.Context,repos []Repository,workers int,today time.Time,progress func(ScanResult)) []ScanResult {
  if workers<1 {workers=1}
