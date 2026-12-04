@@ -30,7 +30,7 @@ func TestRun(t *testing.T){
  good:=fakeBackend{results:[]github.ScanResult{{Repository:github.Repository{Name:"alpha"},Ahead:1,Status:"AHEAD"},{Status:"IDENTICAL"}}}
  bad:=fakeBackend{results:[]github.ScanResult{{Status:"ERROR",Error:errors.New("scan failed")}}}
  for _,tc:=range []struct{args []string;b fakeBackend;env Environment;code int;out,err string}{
- {[]string{"--help"},good,Environment{},0,"","Usage"},
+ {[]string{"--help"},good,Environment{},0,"Usage",""},
  {[]string{"--invalid"},good,Environment{},2,"","flag provided"},
  {[]string{"--version"},good,Environment{},0,"git-unreleased v1.0.0",""},
  {nil,fakeBackend{err:errors.New("offline")},Environment{},1,"","offline"},
@@ -48,5 +48,25 @@ func TestRun(t *testing.T){
  for _,args:=range [][]string{nil,{"--json"}}{
   var err bytes.Buffer
   if Run(context.Background(),args,"dev",good,brokenWriter{},&err,Environment{Now:now})!=1||!strings.Contains(err.String(),"write failed"){t.Fatal(err.String())}
+ }
+}
+
+func TestHelpFormatting(t *testing.T){
+ for _,tc:=range []struct{args []string;env Environment;color bool}{
+ {[]string{"-h"},Environment{StdoutTTY:true},true},
+ {[]string{"--help"},Environment{},false},
+ {[]string{"-h"},Environment{StdoutTTY:true,NoColor:true},false},
+ {[]string{"-h"},Environment{StdoutTTY:true,DumbTerminal:true},false},
+ {[]string{"-C","-h"},Environment{StdoutTTY:true},false},
+ {[]string{"-j","-h"},Environment{StdoutTTY:true},false},
+ }{
+  var out,err bytes.Buffer
+  if code:=Run(context.Background(),tc.args,"dev",fakeBackend{},&out,&err,tc.env);code!=0||err.Len()!=0{t.Fatal(code,err.String())}
+  s:=out.String()
+  if strings.Contains(s,"\x1b[")!=tc.color{t.Fatal("unexpected color",s)}
+  for _,part:=range []string{"REPOSITORY SELECTION","RELEASE FILTERS","OUTPUT & DISPLAY","GENERAL","EXAMPLES","-m, --min-bump LEVEL","-h, --help","git unreleased -m minor -d"}{
+   if !strings.Contains(s,part){t.Fatal("missing",part)}
+  }
+  if strings.Count(s,"--min-bump")!=1{t.Fatal("duplicate option")}
  }
 }
