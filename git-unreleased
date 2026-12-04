@@ -333,24 +333,46 @@ def print_classification(results, color):
                           [str(sum(totals.values())).rjust(total_width)]), 'bold', color))
 
 
+BUMP_LEVELS = {'review': 1, 'patch': 2, 'minor': 3, 'major': 4}
+COMMIT_TYPES = {'breaking', 'feature', 'fix', 'dependency', 'refactor', 'build',
+                'docs', 'ci', 'test', 'chore', 'style', 'other'}
+
+
+def matches_commits(row, minimum, types):
+    if row['status'] == 'ERROR' or row['pr_error'] is not None:
+        return True  # Never conceal scan failures.
+    if not minimum and not types:
+        return True
+    kinds = {key for key, count in row['classification'].items() if count > 0}
+    level = (4 if 'breaking' in kinds else 3 if 'feature' in kinds else
+             2 if kinds & {'fix', 'dependency', 'refactor', 'build', 'other'} else
+             int(bool(kinds)))
+    return level >= BUMP_LEVELS.get(minimum, 0) and (not types or bool(kinds & types))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', action='version', version=f'%(prog)s {VERSION}')
-    parser.add_argument('--owner', default=None, help='Owner (defaults to authenticated GitHub user)')
-    parser.add_argument('--details', action='store_true', help='Show commit messages and open pull requests')
-    parser.add_argument('--pr-only', action='store_true', help='Show repositories with open pull requests only')
-    parser.add_argument('--repo', action='append', help='Filter by repository name (repeatable)')
-    parser.add_argument('--pending-only', action='store_true', help='Hide current and unversioned repositories')
-    parser.add_argument('--no-hyperlinks', action='store_true')
-    parser.add_argument('--all', action='store_true', help='Show all scanned repositories')
-    parser.add_argument('--include-archived', action='store_true')
-    parser.add_argument('--include-forks', action='store_true')
-    parser.add_argument('--json', action='store_true', help='Machine-readable results')
-    parser.add_argument('--links', action='store_true', help='Show comparison URLs')
-    parser.add_argument('--workers', type=int, default=8, help='Concurrent workers')
-    parser.add_argument('--no-color', action='store_true')
-    parser.add_argument('--no-progress', action='store_true')
+    parser.add_argument('-v', '--version', action='version', version=f'%(prog)s {VERSION}')
+    parser.add_argument('-o', '--owner', default=None, help='Owner (defaults to authenticated GitHub user)')
+    parser.add_argument('-d', '--details', action='store_true', help='Show commit messages and open pull requests')
+    parser.add_argument('-p', '--pr-only', action='store_true', help='Show repositories with open pull requests only')
+    parser.add_argument('-r', '--repo', action='append', help='Filter by repository name (repeatable)')
+    parser.add_argument('-u', '--pending-only', action='store_true', help='Hide current and unversioned repositories')
+    parser.add_argument('-H', '--no-hyperlinks', action='store_true')
+    parser.add_argument('-a', '--all', action='store_true', help='Show all scanned repositories')
+    parser.add_argument('-A', '--include-archived', action='store_true')
+    parser.add_argument('-F', '--include-forks', action='store_true')
+    parser.add_argument('-j', '--json', action='store_true', help='Machine-readable results')
+    parser.add_argument('-l', '--links', action='store_true', help='Show comparison URLs')
+    parser.add_argument('-w', '--workers', type=int, default=8, help='Concurrent workers')
+    parser.add_argument('-C', '--no-color', action='store_true')
+    parser.add_argument('-P', '--no-progress', action='store_true')
+    parser.add_argument('-m', '--min-bump', choices=BUMP_LEVELS, help='Minimum release significance')
+    parser.add_argument('-t', '--type', action='append', default=[], help='Commit types (comma-separated, repeatable)')
     args = parser.parse_args()
+    types = {kind.strip() for value in args.type for kind in value.split(',')}
+    if types - COMMIT_TYPES:
+        parser.error('Invalid commit type: ' + ', '.join(sorted(types - COMMIT_TYPES)))
     if args.workers < 1:
         parser.error('--workers must be at least 1')
     allow_color = not (args.no_color or args.json or 'NO_COLOR' in os.environ or os.environ.get('TERM') == 'dumb')
@@ -378,6 +400,7 @@ def main():
         parser.error('--pr-only cannot be combined with --all or --pending-only')
     hyperlinks = sys.stdout.isatty() and color and not args.no_hyperlinks
     results = scan(repos, args.workers, interactive, stderr_color)
+    results = [r for r in results if matches_commits(r, args.min_bump, types)]
     results.sort(key=lambda r: (-r['ahead'], r['repo'].lower()))
     pending = [r for r in results if r['ahead'] > 0 and r['status'] != 'ERROR']
     no_release = [r for r in results if r['status'] == 'NO RELEASE']

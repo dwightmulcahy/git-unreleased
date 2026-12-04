@@ -60,3 +60,9 @@ python -m pytest -q --cov=. --cov-report=term-missing --cov-fail-under=100
 See [release process](docs/releasing.md) and [security](SECURITY.md).
 
 CI runs the full test suite and coverage gate on Ubuntu. The [Homebrew tap](https://github.com/dwightmulcahy/homebrew-tap) separately validates generated formula installation and smoke tests on macOS and Linux.
+
+## Filter by unreleased commit significance
+
+`git unreleased --min-bump minor` selects repositories with features or breaking changes. Levels are `review`, `patch`, `minor`, `major` (inclusive). Patch includes fixes, dependencies, refactors, build and unclassified changes; review includes maintenance commits.
+
+`git unreleased --type fix,feature` selects repositories with either classification. Repeat `--type` to add alternatives. Combine with `--min-bump` to require both conditions. Types: breaking, feature, fix, dependency, refactor, build, docs, ci, test, chore, style, other. Matching repositories retain all commits. Scan errors remain visible, and the scanned count reflects actual scans.
