@@ -69,7 +69,9 @@ func Run(ctx context.Context,args []string,version string,backend Backend,stdout
  wg.Wait()
  if interactive{fmt.Fprint(stderr,"\r\x1b[2K")}
  fmt.Fprintln(stderr,paint(fmt.Sprintf("✓ Checked %d repositories in %.1fs. %d pending releases.",len(repos),env.Now().Sub(start).Seconds(),pending),"92",color&&env.StderrTTY))
+ results=o.FilterCommits(results)
  report:=BuildReport(results,o)
+ report.Summary["scanned"]=len(repos)
  if o.JSON{err=report.WriteJSON(stdout)}else{
   _,err=io.WriteString(stdout,RenderTerminal(report,BuildReport(results,Options{}),o,color&&env.StdoutTTY,color&&env.StdoutTTY&&!o.NoHyperlinks))
  }
