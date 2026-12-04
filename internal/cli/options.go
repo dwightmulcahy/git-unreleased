@@ -23,7 +23,7 @@ func Parse(args []string, stderr io.Writer) (Options,error) {
  f.SetOutput(stderr)
  f.StringVar(&o.Owner,"owner","","Owner (defaults to authenticated GitHub user)")
  f.Func("repo","Filter by repository name (repeatable)",func(s string)error{o.Repos=append(o.Repos,s);return nil})
- f.IntVar(&o.Workers,"workers",4,"Concurrent workers")
+ f.IntVar(&o.Workers,"workers",8,"Concurrent workers")
  for _,b:=range []struct{name,help string;target *bool}{
  {"version","Show version",&o.Version},{"details","Show commit and PR details",&o.Details},{"pr-only","Only repositories with open PRs",&o.PROnly},{"pending-only","Hide current and unversioned repositories",&o.PendingOnly},{"all","Show all scanned repositories",&o.All},{"include-archived","Include archived repositories",&o.IncludeArchived},{"include-forks","Include forks",&o.IncludeForks},{"json","Machine-readable results",&o.JSON},{"links","Show comparison URLs",&o.Links},{"no-color","Disable color",&o.NoColor},{"no-progress","Disable interactive progress",&o.NoProgress},{"no-hyperlinks","Disable terminal hyperlinks",&o.NoHyperlinks},
  }{f.BoolVar(b.target,b.name,false,b.help)}

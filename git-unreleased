@@ -270,7 +270,7 @@ def main():
     parser.add_argument('--include-forks', action='store_true')
     parser.add_argument('--json', action='store_true', help='Machine-readable results')
     parser.add_argument('--links', action='store_true', help='Show comparison URLs')
-    parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--workers', type=int, default=8, help='Concurrent workers')
     parser.add_argument('--no-color', action='store_true')
     parser.add_argument('--no-progress', action='store_true')
     args = parser.parse_args()
