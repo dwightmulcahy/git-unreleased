@@ -25,8 +25,13 @@ type Environment struct {
 }
 
 func Run(ctx context.Context,args []string,version string,backend Backend,stdout,stderr io.Writer,env Environment)int{
- o,err:=Parse(args,stderr)
- if errors.Is(err,flag.ErrHelp){return 0}
+ var helpBuffer strings.Builder
+ o,err:=Parse(args,&helpBuffer)
+ if errors.Is(err,flag.ErrHelp){
+  writeHelp(stdout,env.StdoutTTY&&!env.NoColor&&!env.DumbTerminal&&!o.NoColor&&!o.JSON)
+  return 0
+ }
+ fmt.Fprint(stderr,helpBuffer.String())
  if err!=nil{fmt.Fprintln(stderr,err);return 2}
  if o.Version{fmt.Fprintln(stdout,"git-unreleased "+version);return 0}
  repos,err:=backend.Repositories(ctx,o.Owner)
