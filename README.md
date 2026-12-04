@@ -11,7 +11,7 @@ brew install dwightmulcahy/tap/git-unreleased
 gh auth login
 ```
 
-Upgrade with `brew upgrade git-unreleased`.
+Upgrade with `brew upgrade git-unreleased`. A release reaches the tap within minutes when the repository has the `HOMEBREW_TAP_TOKEN` secret (a fine-grained token for `dwightmulcahy/homebrew-tap` with Contents read and write); otherwise at the tap's next daily sync.
 
 ### Manual
 
