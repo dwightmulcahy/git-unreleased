@@ -20,3 +20,9 @@ jobs:
 
       - name: Test native release notes
         run: bash scripts/test_release_notes.sh
+      - name: Reject legacy Python sources
+        run: |
+          if git ls-files | grep -E '(^|/)([^/]+\.py|requirements[^/]*\.txt|pyproject\.toml)$'; then
+            echo "::error::Legacy Python files remain"
+            exit 1
+          fi
