@@ -1,7 +1,7 @@
 ## Summary
 
 ## Validation
-- [ ] Ruff passes
+- [ ] go vet passes
 - [ ] Tests and coverage gate pass
 - [ ] CLI smoke test passes
 
