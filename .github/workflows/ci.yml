@@ -26,3 +26,9 @@ jobs:
             echo "::error::Legacy Python files remain"
             exit 1
           fi
+  release-notes-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Test native release notes on macOS
+        run: bash scripts/test_release_notes.sh
